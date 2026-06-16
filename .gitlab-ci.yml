@@ -1,0 +1,78 @@
+---
+image: ruby:latest
+
+variables:
+  DOCS_DIR: docs
+  PUBLIC_DIR: public
+
+stages:
+  - build
+  - review
+  - deploy
+
+cache:
+  paths:
+    - vendor/
+
+before_script:
+  - gem install asciidoctor
+  - gem install asciidoctor-pdf
+  - gem install asciidoctor-diagram
+  - gem install rouge  # для подсветки кода
+
+# Сборка документации
+build:docs:
+  stage: build
+  script:
+    - mkdir -p $PUBLIC_DIR
+    - asciidoctor -D $PUBLIC_DIR $DOCS_DIR/*.adoc
+    - asciidoctor-pdf -D $PUBLIC_DIR $DOCS_DIR/*.adoc  # дополнительно PDF
+  artifacts:
+    paths:
+      - $PUBLIC_DIR
+    expire_in: 1 week
+  only:
+    - merge_requests
+    - master
+
+# Review App для каждого MR
+review:
+  stage: review
+  script:
+    - echo "📖 Review App ready!"
+  environment:
+    name: review/$CI_COMMIT_REF_SLUG
+    url: https://$CI_COMMIT_REF_SLUG.$CI_PROJECT_NAMESPACE.$CI_PAGES_DOMAIN
+    on_stop: stop_review
+  artifacts:
+    paths:
+      - $PUBLIC_DIR
+    expire_in: 1 week
+  only:
+    - merge_requests
+
+# Остановка Review App
+stop_review:
+  stage: review
+  script:
+    - echo "🗑️ Stopping review app for $CI_COMMIT_REF_SLUG"
+  environment:
+    name: review/$CI_COMMIT_REF_SLUG
+    action: stop
+  only:
+    - merge_requests
+  when: manual
+
+# Деплой на продакшн
+pages:
+  stage: deploy
+  script:
+    - echo "🚀 Deploying documentation to production"
+  artifacts:
+    paths:
+      - $PUBLIC_DIR
+  environment:
+    name: production
+    url: https://docs.your-domain.com
+  only:
+    - master
